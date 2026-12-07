@@ -1,0 +1,16 @@
+# Rust build output
+target/
+
+# Advent of Code puzzle inputs (personal; AoC asks that they not be shared)
+input
+input.txt
+**/input*.txt
+
+# Scratch space
+tmp/
+
+# Editor / OS cruft
+.vscode/
+.idea/
+*.swp
+.DS_Store
