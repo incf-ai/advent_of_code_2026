@@ -1,19 +1,26 @@
 fn main() {
-    
     let input = std::fs::read_to_string("day3/input").unwrap();
-    let answer_a = count_squares(&input);
-    println!("answer_a: {answer_a}")
+    let answer_a = count_squares_simple(&input);
+    println!("answer_a: {answer_a}");
+    let answer_b = count_squares_rotated(&input);
+    println!("answer_b: {answer_b}");
 }
 
 #[derive(Debug, Clone, Copy)]
 enum Item {
     Nothing,
-    Tree
+    Tree,
 }
 
 struct ValidMap {
     size: Coord,
-    map: Vec<Vec<Item>>
+    map: Vec<Vec<Item>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum SearchStyle {
+    Simple,
+    Rotated,
 }
 
 impl ValidMap {
@@ -21,7 +28,7 @@ impl ValidMap {
         let mut size = Coord { x: 0, y: 0 };
         let mut map: Vec<Vec<Item>> = Vec::new();
         for line in input.lines() {
-            if line.len()==0 {
+            if line.len() == 0 {
                 continue;
             }
             let mut row = Vec::<Item>::new();
@@ -29,7 +36,7 @@ impl ValidMap {
                 let item = match char {
                     '.' => Item::Nothing,
                     '#' => Item::Tree,
-                    _ => return Err("bad item".into())
+                    _ => return Err("bad item".into()),
                 };
                 row.push(item);
             }
@@ -39,41 +46,33 @@ impl ValidMap {
         size.y = map.len();
 
         if let Some(_) = map.iter().find(|row| row.len() != size.x) {
-            return Err("row wrong length".into())
+            return Err("row wrong length".into());
         }
         if size.x <= 1 || size.y <= 1 {
             return Err("map too small".into());
         }
-        Ok(Self {
-            size,
-            map
-        })
+        Ok(Self { size, map })
     }
 
-    fn perform_search(&self) -> usize {
+    fn perform_search(&self, style: SearchStyle) -> usize {
         //starting from the biggest possible square size and working down to a size of size 1
         let biggest_square = self.size.x.min(self.size.y);
         let mut count = 0;
         for size in 1..=biggest_square {
-            count += self.search(size);
+            count += self.search(size, style);
         }
         count
     }
 
-    fn search(&self, size: usize) -> usize {
+    fn search(&self, size: usize, style: SearchStyle) -> usize {
         let x_steps = self.size.x - size;
         let y_steps = self.size.y - size;
         let mut count = 0;
         for x in 0..x_steps {
             for y in 0..y_steps {
-                let start = Coord {
-                    x,
-                    y
-                };
+                let start = Coord { x, y };
                 let square = ValidSquare::new_sized(start, size, &self).unwrap();
-                if square.artificial() {
-                    count += 1;
-                }
+                count += square.count_squares(style);
             }
         }
         count
@@ -83,7 +82,7 @@ impl ValidMap {
 #[derive(Debug, Clone, Copy)]
 struct Coord {
     x: usize,
-    y: usize
+    y: usize,
 }
 
 struct ValidSquare<'a> {
@@ -92,7 +91,7 @@ struct ValidSquare<'a> {
     //upper left
     start: Coord,
     //lower right
-    end: Coord
+    end: Coord,
 }
 
 impl<'a> ValidSquare<'a> {
@@ -102,7 +101,7 @@ impl<'a> ValidSquare<'a> {
         }
         let end = Coord {
             x: start.x + size,
-            y: start.y + size
+            y: start.y + size,
         };
         Self::new(start, end, input)
     }
@@ -121,39 +120,74 @@ impl<'a> ValidSquare<'a> {
         if end.y >= input.size.y {
             return Err("bad end Y".into());
         }
-        Ok(Self {
-            input,
-            start,
-            end,
-        })
+        Ok(Self { input, start, end })
     }
 
-    fn artificial(&self) -> bool {
+    fn bounding_box_size(&self) -> usize {
+        1 + self.end.x - self.start.x
+    }
+
+    fn count_squares(&self, style: SearchStyle) -> usize {
+        match style {
+            SearchStyle::Simple => self.simple_count(),
+            SearchStyle::Rotated => self.rotated_count(),
+        }
+    }
+
+    fn simple_count(&self) -> usize {
         let item1 = self.input.map[self.start.y][self.start.x];
         let item2 = self.input.map[self.start.y][self.end.x];
         let item3 = self.input.map[self.end.y][self.start.x];
         let item4 = self.input.map[self.end.y][self.end.x];
         if let (Item::Tree, Item::Tree, Item::Tree, Item::Tree) = (item1, item2, item3, item4) {
-            true
+            1
         } else {
-            false
+            0
         }
     }
+
+    fn rotated_count(&self) -> usize {
+        //all rotation examples had odd bounding box lengths 3 or more
+        if self.bounding_box_size() < 3 {
+            return self.simple_count();
+        }
+        //we sweep line 1 of the perimeter which omits
+        //the last cell of the square
+        // 11112
+        // 4   2
+        // 4   2
+        // 4   2
+        // 43333
+        let mut count = 0;
+        for offset in 0..(self.bounding_box_size() - 1) {
+            let item1 = self.input.map[self.start.y][self.start.x + offset];
+            let item2 = self.input.map[self.start.y + offset][self.end.x];
+            let item3 = self.input.map[self.end.y][self.end.x - offset];
+            let item4 = self.input.map[self.end.y - offset][self.start.x];
+            if let (Item::Tree, Item::Tree, Item::Tree, Item::Tree) = (item1, item2, item3, item4) {
+                count += 1;
+            }
+        }
+        count
+    }
 }
 
-fn count_squares(input: &str) -> usize {
+fn count_squares_simple(input: &str) -> usize {
     let input = ValidMap::new(input).unwrap();
-    input.perform_search()
+    input.perform_search(SearchStyle::Simple)
 }
 
- 
+fn count_squares_rotated(input: &str) -> usize {
+    let input = ValidMap::new(input).unwrap();
+    input.perform_search(SearchStyle::Rotated)
+}
 
 #[test]
-fn test() {
+fn test_simple() {
     fn assert_num_squares(count: usize, input: &str) {
-        assert_eq!(count_squares(input), count);
+        assert_eq!(count_squares_simple(input), count);
     }
-    
+
     assert_num_squares(
         1,
         r#"
@@ -253,6 +287,109 @@ fn test() {
 #####
 #####
 #####
+"#,
+    );
+}
+
+#[test]
+fn test_rotated() {
+    fn assert_num_squares(count: usize, input: &str) {
+        assert_eq!(count_squares_rotated(input), count);
+    }
+
+    assert_num_squares(
+        1,
+        r#"
+#...#
+.....
+.....
+.....
+#...#
+"#,
+    );
+
+    assert_num_squares(
+        1,
+        r#"
+.#...
+....#
+.....
+#....
+...#.
+"#,
+    );
+
+    assert_num_squares(
+        1,
+        r#"
+..#..
+.....
+#...#
+.....
+..#..
+"#,
+    );
+
+    assert_num_squares(
+        1,
+        r#"
+....#..
+.......
+#......
+.......
+......#
+.......
+..#....
+"#,
+    );
+
+    assert_num_squares(
+        6,
+        r#"
+#..#..#
+.......
+.......
+#..#..#
+.......
+.......
+#..#..#
+"#,
+    );
+
+    assert_num_squares(
+        6,
+        r#"
+..#....
+....#..
+.#....#
+...#...
+#....#.
+..#....
+....#..
+"#,
+    );
+
+    assert_num_squares(
+        5,
+        r#"
+#.###
+.##.#
+##.##
+.#.#.
+.##.#
+"#,
+    );
+
+    assert_num_squares(
+        196,
+        r#"
+#######
+#######
+#######
+#######
+#######
+#######
+#######
 "#,
     );
 }
